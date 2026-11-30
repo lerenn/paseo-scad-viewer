@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSCAD viewer for Paseo · Paseo SCAD Viewer</title>
+<link rel="icon" href="favicon.png">
+<meta name="description" content="View OpenSCAD files as interactive 3D models in a Paseo tab, with a fast preview, a full render and a part picker. OpenSCAD runs on your machine or in the app as WebAssembly.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="OpenSCAD viewer for Paseo · Paseo SCAD Viewer">
+<meta property="og:description" content="View OpenSCAD files as interactive 3D models in a Paseo tab, with a fast preview, a full render and a part picker. OpenSCAD runs on your machine or in the app as WebAssembly.">
+<meta property="og:url" content="https://scad-viewer.paseo.lerenn.dev/">
+<meta property="og:image" content="https://scad-viewer.paseo.lerenn.dev/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site"><div class="inner">
+<a class="brand" href="index.html"><img src="favicon.png" alt="">Paseo SCAD Viewer</a>
+<nav><a href="index.html" aria-current="page">Home</a><a href="getting-started.html">Getting started</a><a href="how-it-works.html">How it works</a><a class="gh" href="https://github.com/lerenn/paseo-scad-viewer" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a></nav>
+</div></header>
+<main>
+<section class="hero">
+<h1>OpenSCAD models in a Paseo tab</h1>
+<p class="lead">Open a <code>.scad</code> file and orbit, pan and zoom the 3D model next to your agents. The view redraws when you or an agent change the file.</p>
+<div class="actions"><a class="button" href="getting-started.html">Get started</a><a class="button secondary" href="https://github.com/lerenn/paseo-scad-viewer">View on GitHub</a></div>
+</section>
+
+<div class="shots">
+<figure><img src="screenshot-preview.png" alt="The SCAD tab in Preview mode showing a 3D rack assembly with a part picker and a progress line"><figcaption>Preview draws the model tree directly, so large assemblies show up fast.</figcaption></figure>
+<figure><img src="screenshot-render.png" alt="The SCAD tab in Render mode showing the same model as one merged solid"><figcaption>Render computes one merged solid.</figcaption></figure>
+</div>
+
+<div class="cards">
+<div class="card"><strong>Preview and Render</strong><span>Preview is quick and shows colours and transparency. Render merges everything into one solid, like F6 in OpenSCAD.</span></div>
+<div class="card"><strong>Part picker</strong><span>Variables with a choice list, such as <code>part = "lid"; // [lid, side]</code>, become pickers in the toolbar.</span></div>
+<div class="card"><strong>Follows your includes</strong><span>It reads <code>include</code> and <code>use</code> files and libraries from <code>lib</code>, <code>libraries</code> or <code>build/lib</code>, and redraws when any of them change.</span></div>
+<div class="card"><strong>Local or built in</strong><span>It uses the OpenSCAD installed on the daemon machine. Without one, OpenSCAD runs in the app as WebAssembly.</span></div>
+</div>
+<p>Open it from the <strong>+</strong> menu of a workspace (SCAD lists the <code>.scad</code> files), from a <code>.scad</code> file in the file explorer, or from the Command Center.</p>
+</main>
+<footer class="site"><div class="inner">Paseo SCAD Viewer is a plugin for <a href="https://paseo.sh">Paseo</a>. Source on <a href="https://github.com/lerenn/paseo-scad-viewer">GitHub</a>.</div></footer>
+</body>
+</html>
