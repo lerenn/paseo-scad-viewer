@@ -246,11 +246,11 @@ export function ScadView({ workspaceId, path, theme }: Props) {
     <View style={{ flex: 1, minHeight: 0 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
         <View style={{ flexDirection: "row", padding: 2, borderRadius: 8, backgroundColor: theme.colors.surface2 }}>
-          {pill("preview", "F5 Preview", "fast, top-level objects are not merged")}
+          {pill("preview", "F5 Preview", "top-level objects are not merged, faster on some models")}
           {pill("render", "F6 Render", "slower, one merged solid")}
         </View>
         <Text style={{ color: theme.colors.foregroundMuted, flexShrink: 1 }} numberOfLines={1}>
-          {mode === "preview" ? "Fast: objects are shown unmerged" : "Full render: one merged solid"}
+          {mode === "preview" ? "Top-level objects are shown unmerged" : "Full render: one merged solid"}
         </Text>
       </View>
       {status.kind === "rendering" ? <IndeterminateBar color={theme.colors.accent} track={theme.colors.surface2} /> : null}
