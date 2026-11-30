@@ -56,7 +56,7 @@ export const engineInfoRpc = defineRpc({
 });
 
 /** Starts (or polls) a render with the installed OpenSCAD. Idempotent for the same file version. */
-/** `preview` is F5 (top-level objects are not merged, fast); `render` is F6 (one merged solid). */
+/** `preview` leaves top-level objects unmerged; `render` produces one merged solid. */
 export const renderModeSchema = z.enum(["preview", "render"]);
 
 export const nativeRenderRpc = defineRpc({
