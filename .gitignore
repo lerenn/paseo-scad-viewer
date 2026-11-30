@@ -1,0 +1,5 @@
+node_modules/
+server/runtime.gen.ts
+dist/
+*.log
+.DS_Store

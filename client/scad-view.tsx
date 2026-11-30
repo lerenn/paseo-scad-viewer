@@ -1,0 +1,151 @@
+import { useRpc } from "@getpaseo/plugin/client";
+import type { PluginTheme } from "@getpaseo/plugin";
+import { useEffect, useRef, useState } from "react";
+import { Text, View } from "react-native";
+import { bundleFileRpc, runtimeChunkRpc, runtimeInfoRpc, statFileRpc } from "../shared/rpc";
+import { loadRuntimeHtml, mountScadFrame, type ScadFrame } from "./web";
+
+const POLL_MS = 1000;
+
+type Status =
+  | { kind: "loading" }
+  | { kind: "rendering" }
+  | { kind: "ready"; triangles: number; ms: number }
+  | { kind: "missing" }
+  | { kind: "error"; message: string; log?: string };
+
+function isDark(color: string): boolean {
+  const hex = /^#([0-9a-f]{6})/i.exec(color)?.[1];
+  if (!hex) return false;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return (0.299 * r! + 0.587 * g! + 0.114 * b!) / 255 < 0.5;
+}
+
+interface Props {
+  workspaceId: string;
+  /** Workspace-relative, or absolute inside the workspace. */
+  path: string;
+  theme: PluginTheme;
+}
+
+/**
+ * One open model. The file (and everything it includes) on the daemon is the source of truth: a
+ * cheap stat RPC about once a second notices edits by you or an agent, and a change re-sends the
+ * bundle to the iframe, which compiles it with OpenSCAD WebAssembly and shows the result.
+ */
+export function ScadView({ workspaceId, path, theme }: Props) {
+  const hostRef = useRef<unknown>(null);
+  const frameRef = useRef<ScadFrame | null>(null);
+  const [status, setStatus] = useState<Status>({ kind: "loading" });
+  const [warnings, setWarnings] = useState<string[]>([]);
+  const dark = isDark(theme.colors.surface0);
+  const darkRef = useRef(dark);
+  darkRef.current = dark;
+
+  const rpc = {
+    bundle: useRpc(bundleFileRpc),
+    stat: useRpc(statFileRpc),
+    info: useRpc(runtimeInfoRpc),
+    chunk: useRpc(runtimeChunkRpc),
+  };
+  const rpcRef = useRef(rpc);
+  rpcRef.current = rpc;
+
+  useEffect(() => {
+    let disposed = false;
+    let timer: ReturnType<typeof setInterval> | null = null;
+    const state = { version: "", ready: false, busy: false, loadedOnce: false };
+    setStatus({ kind: "loading" });
+
+    async function refresh() {
+      if (state.busy || !state.ready || disposed) return;
+      state.busy = true;
+      try {
+        const stat = await rpcRef.current.stat({ workspaceId, path });
+        if (disposed) return;
+        if (!stat.exists) {
+          setStatus({ kind: "missing" });
+          state.version = "";
+          return;
+        }
+        if (stat.version === state.version) return;
+        const bundle = await rpcRef.current.bundle({ workspaceId, path });
+        if (disposed) return;
+        state.version = bundle.version;
+        setWarnings(bundle.warnings);
+        frameRef.current?.send({ type: "render", entry: bundle.entry, files: bundle.files, theme: darkRef.current ? "dark" : "light" });
+      } catch (error) {
+        if (!disposed) setStatus({ kind: "error", message: error instanceof Error ? error.message : String(error) });
+      } finally {
+        state.busy = false;
+      }
+    }
+
+    (async () => {
+      try {
+        const html = await loadRuntimeHtml({
+          info: () => rpcRef.current.info({}),
+          chunk: async (hash, index) => (await rpcRef.current.chunk({ hash, index })).base64,
+        });
+        if (disposed || !hostRef.current) return;
+        frameRef.current = mountScadFrame(hostRef.current, html, (message) => {
+          switch (message.type) {
+            case "ready":
+              state.ready = true;
+              void refresh();
+              break;
+            case "rendering":
+              setStatus({ kind: "rendering" });
+              break;
+            case "rendered":
+              state.loadedOnce = true;
+              setStatus({ kind: "ready", triangles: message.triangles, ms: message.ms });
+              break;
+            case "failed":
+              setStatus({ kind: "error", message: message.message, log: message.log });
+              break;
+          }
+        });
+        timer = setInterval(() => void refresh(), POLL_MS);
+      } catch (error) {
+        if (!disposed) setStatus({ kind: "error", message: error instanceof Error ? error.message : String(error) });
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      if (timer) clearInterval(timer);
+      frameRef.current?.destroy();
+      frameRef.current = null;
+    };
+  }, [workspaceId, path]);
+
+  useEffect(() => {
+    frameRef.current?.send({ type: "theme", theme: dark ? "dark" : "light" });
+  }, [dark]);
+
+  const muted = { color: theme.colors.foregroundMuted, paddingHorizontal: 12, paddingVertical: 4 };
+  return (
+    <View style={{ flex: 1, minHeight: 0 }}>
+      {status.kind === "missing" ? <Text style={{ ...muted, color: theme.colors.statusDanger }}>{path} no longer exists.</Text> : null}
+      {status.kind === "error" ? (
+        <Text style={{ ...muted, color: theme.colors.statusDanger }} numberOfLines={4}>
+          {status.message}
+        </Text>
+      ) : null}
+      {status.kind === "loading" ? <Text style={muted}>Loading viewer…</Text> : null}
+      {status.kind === "rendering" ? <Text style={muted}>Rendering with OpenSCAD…</Text> : null}
+      {status.kind === "ready" ? (
+        <Text style={muted}>
+          {status.triangles.toLocaleString()} triangles · rendered in {(status.ms / 1000).toFixed(1)} s
+        </Text>
+      ) : null}
+      {warnings.length > 0 ? (
+        <Text style={{ ...muted, color: theme.colors.statusWarning ?? theme.colors.foregroundMuted }} numberOfLines={3}>
+          {warnings.join("\n")}
+        </Text>
+      ) : null}
+      <View ref={hostRef as never} style={{ flex: 1, minHeight: 0 }} />
+    </View>
+  );
+}

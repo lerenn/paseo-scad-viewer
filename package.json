@@ -1,0 +1,39 @@
+{
+  "name": "paseo-scad-viewer",
+  "private": true,
+  "version": "0.1.0",
+  "description": "View OpenSCAD files as interactive 3D models in Paseo.",
+  "license": "MIT",
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "index.client.tsx",
+    "index.server.ts",
+    "client/",
+    "server/",
+    "shared/",
+    "favicon.png",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "node scripts/build-runtime.mjs",
+    "typecheck": "node scripts/build-runtime.mjs --if-missing && tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@getpaseo/plugin": "^0.18.0",
+    "@tanstack/react-query": "^5.108.4",
+    "@types/node": "^22.20.7",
+    "@types/react": "~19.2.0",
+    "@types/three": "^0.187.0",
+    "esbuild": "^0.27.7",
+    "openscad-wasm-prebuilt": "^1.2.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "react-native": "^0.81.5",
+    "three": "^0.187.0",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7",
+    "zod": "^4.6.7"
+  }
+}

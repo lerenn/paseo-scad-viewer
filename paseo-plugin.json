@@ -1,0 +1,8 @@
+{
+  "id": "scad-viewer",
+  "name": "SCAD Viewer",
+  "description": "View OpenSCAD files as interactive 3D models in Paseo.",
+  "icon": "favicon.png",
+  "requirements": { "paseo": ">=0.13.0" },
+  "build": [["npm", "ci"], ["npm", "run", "build"]]
+}
