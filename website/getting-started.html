@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Getting started · Paseo SCAD Viewer</title>
+<link rel="icon" href="favicon.png">
+<meta name="description" content="Install the Paseo SCAD Viewer plugin and open a .scad file.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Getting started · Paseo SCAD Viewer">
+<meta property="og:description" content="Install the Paseo SCAD Viewer plugin and open a .scad file.">
+<meta property="og:url" content="https://scad-viewer.paseo.lerenn.dev/">
+<meta property="og:image" content="https://scad-viewer.paseo.lerenn.dev/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="site"><div class="inner">
+<a class="brand" href="index.html"><img src="favicon.png" alt="">Paseo SCAD Viewer</a>
+<nav><a href="index.html">Home</a><a href="getting-started.html" aria-current="page">Getting started</a><a href="how-it-works.html">How it works</a><a class="gh" href="https://github.com/lerenn/paseo-scad-viewer" aria-label="GitHub" title="GitHub"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a></nav>
+</div></header>
+<main>
+<h1>Getting started</h1>
+<p class="lead">Install the plugin, then open a <code>.scad</code> file in a workspace.</p>
+
+<h2>Requirements</h2>
+<ul>
+<li>Paseo 0.13 or later.</li>
+<li>Plugins enabled on the daemon: Settings → Plugins → Enable plugins, or <code>pluginsEnabled: true</code> in the daemon's <code>config.json</code>.</li>
+<li>Optional: OpenSCAD on the daemon machine (<code>openscad</code> on PATH, or the Flathub app <code>org.openscad.OpenSCAD</code>). Without it, the built-in WebAssembly engine is used, which is slower on large models.</li>
+</ul>
+<div class="note warn">Plugins are trusted, unsandboxed code. The server part of this plugin reads files in the workspace folder and runs <code>openscad</code> on the daemon machine.</div>
+
+<h2>1. Install the plugin</h2>
+<pre><code>paseo plugin install https://github.com/lerenn/paseo-scad-viewer.git</code></pre>
+<p>Check that <code>paseo plugin ls</code> shows <code>scad-viewer</code> as <code>running</code>. To develop it, install from a local checkout instead (not from a Paseo worktree, which can be archived):</p>
+<pre><code>git clone https://github.com/lerenn/paseo-scad-viewer
+cd paseo-scad-viewer &amp;&amp; npm ci &amp;&amp; npm run build
+paseo plugin install "$PWD"
+paseo plugin reload scad-viewer</code></pre>
+
+<h2>2. Open a model</h2>
+<ul>
+<li>Choose <strong>SCAD</strong> in the <strong>+</strong> menu of a workspace, then pick a file from the list.</li>
+<li>Or open a <code>.scad</code> file from the file explorer.</li>
+<li>Or run <strong>Open SCAD models</strong> from the Command Center.</li>
+</ul>
+
+<h2>3. Use the toolbar</h2>
+<ul>
+<li><strong>Preview</strong> draws the model quickly. <strong>Render</strong> computes one merged solid and can take much longer on large models.</li>
+<li>Variables with a choice list appear as pickers. Choosing a value renders again with that value.</li>
+<li>The line under the toolbar shows the triangle count, the time taken and the engine used. A bar and the elapsed time show while OpenSCAD works.</li>
+</ul>
+<p>The view is read-only and the plugin never writes files. Edit the file with your editor or an agent and the view updates within about a second of the change.</p>
+</main>
+<footer class="site"><div class="inner">Paseo SCAD Viewer is a plugin for <a href="https://paseo.sh">Paseo</a>. Source on <a href="https://github.com/lerenn/paseo-scad-viewer">GitHub</a>.</div></footer>
+</body>
+</html>
