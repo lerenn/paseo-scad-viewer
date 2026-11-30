@@ -1,9 +1,10 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { bundleFile, engineInfo, getRuntimeChunk, getRuntimeInfo, listFiles, nativeChunkFile, nativeRenderFile, statFile } from "./server/handlers";
+import { bundleFile, engineInfo, getRuntimeChunk, getRuntimeInfo, listFiles, listParams, nativeChunkFile, nativeRenderFile, statFile } from "./server/handlers";
 import {
   bundleFileRpc,
   engineInfoRpc,
   listFilesRpc,
+  paramsRpc,
   nativeChunkRpc,
   nativeRenderRpc,
   runtimeChunkRpc,
@@ -18,6 +19,7 @@ export default function contribute(server: PluginServerContext) {
   server.handle(runtimeInfoRpc, getRuntimeInfo);
   server.handle(runtimeChunkRpc, getRuntimeChunk);
   server.handle(engineInfoRpc, engineInfo);
+  server.handle(paramsRpc, listParams);
   server.handle(nativeRenderRpc, nativeRenderFile);
   server.handle(nativeChunkRpc, nativeChunkFile);
   return () => {};

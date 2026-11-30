@@ -1,9 +1,9 @@
 import { useRpc } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useEffect, useRef, useState } from "react";
-import { Animated, Pressable, Text, View } from "react-native";
-import { bundleFileRpc, engineInfoRpc, nativeChunkRpc, nativeRenderRpc, runtimeChunkRpc, runtimeInfoRpc, statFileRpc } from "../shared/rpc";
-import { gunzipChunks, loadRuntimeHtml, mountScadFrame, type ScadFrame } from "./web";
+import { Animated, Pressable, ScrollView, Text, View } from "react-native";
+import { bundleFileRpc, engineInfoRpc, nativeChunkRpc, paramsRpc, nativeRenderRpc, runtimeChunkRpc, runtimeInfoRpc, statFileRpc } from "../shared/rpc";
+import { gunzipChunks, decodeUtf8, loadRuntimeHtml, mountScadFrame, type ScadFrame } from "./web";
 
 const POLL_MS = 1000;
 
@@ -67,6 +67,11 @@ export function ScadView({ workspaceId, path, theme }: Props) {
   const modeRef = useRef(mode);
   modeRef.current = mode;
   const [, setTick] = useState(0);
+  const [definitions, setDefinitions] = useState<{ name: string; value: string; options: { label: string; value: string }[] }[]>([]);
+  const [overrides, setOverrides] = useState<Record<string, string>>({});
+  const overridesRef = useRef(overrides);
+  overridesRef.current = overrides;
+  const [openParam, setOpenParam] = useState<string | null>(null);
   const dark = isDark(theme.colors.surface0);
   const darkRef = useRef(dark);
   darkRef.current = dark;
@@ -75,6 +80,7 @@ export function ScadView({ workspaceId, path, theme }: Props) {
     bundle: useRpc(bundleFileRpc),
     stat: useRpc(statFileRpc),
     engine: useRpc(engineInfoRpc),
+    params: useRpc(paramsRpc),
     native: useRpc(nativeRenderRpc),
     nativeChunk: useRpc(nativeChunkRpc),
     info: useRpc(runtimeInfoRpc),
@@ -98,7 +104,7 @@ export function ScadView({ workspaceId, path, theme }: Props) {
       setStatus({ kind: "rendering", startedAt: Date.now(), note: "Starting OpenSCAD" });
       for (;;) {
         const mode = modeRef.current;
-        const job = await rpcRef.current.native({ workspaceId, path, mode });
+        const job = await rpcRef.current.native({ workspaceId, path, mode, params: overridesRef.current });
         if (disposed) return true;
         if (mode !== modeRef.current) {
           state.version = ""; // the user switched mode: render again
@@ -123,11 +129,13 @@ export function ScadView({ workspaceId, path, theme }: Props) {
         for (let index = 0; index < job.chunks; index++) {
           parts.push((await rpcRef.current.nativeChunk({ hash: job.hash, index })).base64);
         }
-        const stl = await gunzipChunks(parts);
+        const data = await gunzipChunks(parts);
         if (disposed) return true;
         state.engine = state.native ? `OpenSCAD ${state.native}` : "OpenSCAD";
         setWarnings([]);
-        frameRef.current?.send({ type: "model", stl, ms: job.ms, log: job.log, theme: darkRef.current ? "dark" : "light" });
+        const theme = darkRef.current ? "dark" : "light";
+        if (mode === "preview") frameRef.current?.send({ type: "csg", text: decodeUtf8(data), ms: job.ms, log: job.log, theme });
+        else frameRef.current?.send({ type: "model", stl: data, ms: job.ms, log: job.log, theme });
         return true;
       }
     }
@@ -145,13 +153,14 @@ export function ScadView({ workspaceId, path, theme }: Props) {
         }
         if (stat.version === state.version) return;
         state.version = stat.version ?? "";
+        void rpcRef.current.params({ workspaceId, path }).then((result) => !disposed && setDefinitions(result.params), () => undefined);
         if (state.native && (await renderNative())) return;
         const bundle = await rpcRef.current.bundle({ workspaceId, path });
         if (disposed) return;
         state.version = bundle.version;
         state.engine = "WebAssembly";
         setWarnings(bundle.warnings);
-        frameRef.current?.send({ type: "render", mode: modeRef.current, entry: bundle.entry, files: bundle.files, theme: darkRef.current ? "dark" : "light" });
+        frameRef.current?.send({ type: "render", mode: modeRef.current, params: overridesRef.current, entry: bundle.entry, files: bundle.files, theme: darkRef.current ? "dark" : "light" });
       } catch (error) {
         if (!disposed) setStatus({ kind: "error", message: error instanceof Error ? error.message : String(error) });
       } finally {
@@ -207,9 +216,10 @@ export function ScadView({ workspaceId, path, theme }: Props) {
   const switchMode = (next: RenderMode) => {
     if (next !== modeRef.current) setMode(next);
   };
+  const overridesKey = JSON.stringify(overrides);
   useEffect(() => {
     versionResetRef.current();
-  }, [mode]);
+  }, [mode, overridesKey]);
   const rendering = status.kind === "rendering";
   useEffect(() => {
     if (!rendering) return;
@@ -246,13 +256,53 @@ export function ScadView({ workspaceId, path, theme }: Props) {
     <View style={{ flex: 1, minHeight: 0 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
         <View style={{ flexDirection: "row", padding: 2, borderRadius: 8, backgroundColor: theme.colors.surface2 }}>
-          {pill("preview", "Preview", "top-level objects are not merged, faster on some models")}
+          {pill("preview", "Preview", "fast, drawn without merging")}
           {pill("render", "Render", "one merged solid")}
         </View>
         <Text style={{ color: theme.colors.foregroundMuted, flexShrink: 1 }} numberOfLines={1}>
-          {mode === "preview" ? "Top-level objects are shown unmerged" : "Full render: one merged solid"}
+          {mode === "preview" ? "Fast: the model is drawn without merging it" : "Full render: one merged solid"}
         </Text>
       </View>
+      {definitions.length > 0 ? (
+        <View style={{ borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingVertical: 6, alignItems: "center" }}>
+            {definitions.slice(0, 6).map((definition) => {
+              const current = overrides[definition.name] ?? definition.value;
+              const label = definition.options.find((option) => option.value === current)?.label ?? current.replace(/^"(.*)"$/, "$1");
+              return (
+                <Pressable
+                  key={definition.name}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${definition.name}: ${label}`}
+                  onPress={() => setOpenParam(openParam === definition.name ? null : definition.name)}
+                  style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, backgroundColor: theme.colors.surface2 }}
+                >
+                  <Text style={{ color: theme.colors.foreground }}>
+                    {definition.name}: {label} ▾
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+          {openParam ? (
+            <ScrollView style={{ maxHeight: 160 }} contentContainerStyle={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 12, paddingBottom: 8 }}>
+              {definitions.find((definition) => definition.name === openParam)?.options.map((option) => (
+                <Pressable
+                  key={option.value}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setOverrides((previous) => ({ ...previous, [openParam]: option.value }));
+                    setOpenParam(null);
+                  }}
+                  style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, borderWidth: 1, borderColor: theme.colors.border }}
+                >
+                  <Text style={{ color: theme.colors.foreground }}>{option.label}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : null}
+        </View>
+      ) : null}
       {status.kind === "rendering" ? <IndeterminateBar color={theme.colors.accent} track={theme.colors.surface2} /> : null}
       {status.kind === "missing" ? <Text style={{ ...muted, color: theme.colors.statusDanger }}>{path} no longer exists.</Text> : null}
       {status.kind === "error" ? (

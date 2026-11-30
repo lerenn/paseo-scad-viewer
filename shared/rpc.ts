@@ -56,12 +56,25 @@ export const engineInfoRpc = defineRpc({
 });
 
 /** Starts (or polls) a render with the installed OpenSCAD. Idempotent for the same file version. */
-/** `preview` leaves top-level objects unmerged; `render` produces one merged solid. */
+/** `preview` exports the evaluated CSG tree for the viewer to draw (fast, like F5 in OpenSCAD); `render` computes one merged mesh. */
 export const renderModeSchema = z.enum(["preview", "render"]);
+
+/** Overrides for customizer variables: name to an OpenSCAD literal that the file lists as a choice. */
+const overridesSchema = z.record(z.string(), z.string()).optional();
+
+export const paramsRpc = defineRpc({
+  name: "scad-viewer.params.request",
+  input: z.object({ workspaceId, path: scadPath }),
+  output: z.object({
+    params: z.array(
+      z.object({ name: z.string(), value: z.string(), options: z.array(z.object({ label: z.string(), value: z.string() })) }),
+    ),
+  }),
+});
 
 export const nativeRenderRpc = defineRpc({
   name: "scad-viewer.native.render.request",
-  input: z.object({ workspaceId, path: scadPath, mode: renderModeSchema }),
+  input: z.object({ workspaceId, path: scadPath, mode: renderModeSchema, params: overridesSchema }),
   output: z.discriminatedUnion("state", [
     z.object({ state: z.literal("running"), version: z.string(), elapsedMs: z.number(), note: z.string() }),
     z.object({

@@ -5,6 +5,7 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { execCommand, spawnProcess } from "@getpaseo/plugin/server";
 import { bundleScad, findLibraryRoots } from "./files";
+import { readParams, validateOverrides } from "./params";
 import { resolveInside, toRelative } from "./paths";
 
 const CHUNK_BYTES = 384 * 1024;
@@ -68,13 +69,13 @@ function remember<K, V>(map: Map<K, V>, key: K, value: V) {
   while (map.size > MAX_KEPT) map.delete(map.keys().next().value as K);
 }
 
-async function run(engine: Engine, root: string, input: string, mode: "preview" | "render", job: { note: string }): Promise<Job> {
+async function run(engine: Engine, root: string, input: string, mode: "preview" | "render", overrides: Record<string, string>, job: { note: string }): Promise<Job> {
   const realRoot = await fs.realpath(root);
   const entryAbsolute = await resolveInside(root, input);
   const entry = await toRelative(root, entryAbsolute);
   const libraryPath = (await findLibraryRoots(root, entry)).map((dir) => path.join(realRoot, dir)).join(path.delimiter);
   const outDir = await fs.mkdtemp(path.join(os.tmpdir(), "scad-viewer-"));
-  const out = path.join(outDir, "out.stl");
+  const out = path.join(outDir, mode === "preview" ? "out.csg" : "out.stl");
   const { args: wrapArgs, env } = engine.wrap({ read: realRoot, write: outDir, libraryPath });
   const started = Date.now();
   const log: string[] = [];
@@ -82,7 +83,14 @@ async function run(engine: Engine, root: string, input: string, mode: "preview" 
     const exitCode = await new Promise<number | null>((resolve, reject) => {
       const child = spawnProcess(
         engine.command,
-        [...wrapArgs, entryAbsolute, "--backend=manifold", ...(mode === "preview" ? ["--enable=lazy-union"] : []), "--export-format=binstl", "-o", out],
+        [
+          ...wrapArgs,
+          entryAbsolute,
+          ...Object.entries(overrides).flatMap(([name, value]) => ["-D", `${name}=${value}`]),
+          ...(mode === "preview" ? ["--export-format=csg"] : ["--backend=manifold", "--export-format=binstl"]),
+          "-o",
+          out,
+        ],
         { cwd: path.dirname(entryAbsolute), env, stdio: "pipe" },
       );
       const timer = setTimeout(() => child.kill("SIGKILL"), RENDER_TIMEOUT_MS);
@@ -110,7 +118,7 @@ async function run(engine: Engine, root: string, input: string, mode: "preview" 
     } catch {
       stl = null;
     }
-    if (exitCode !== 0 || !stl || stl.length < 84) {
+    if (exitCode !== 0 || !stl || stl.length < (mode === "preview" ? 1 : 84)) {
       const reason = exitCode === null ? "OpenSCAD took longer than 10 minutes" : "OpenSCAD could not render this file";
       return { state: "failed", message: reason, log: text };
     }
@@ -124,20 +132,59 @@ async function run(engine: Engine, root: string, input: string, mode: "preview" 
   }
 }
 
+// Finished renders also live on disk, so they survive a daemon restart.
+const CACHE_DIR = path.join(os.tmpdir(), "scad-viewer-cache");
+const MAX_CACHE_FILES = 30;
+const cacheFile = (key: string) => path.join(CACHE_DIR, `${createHash("sha256").update(key).digest("hex").slice(0, 24)}.gz`);
+
+async function readCache(key: string): Promise<Result | null> {
+  try {
+    const raw = await fs.readFile(cacheFile(key));
+    const chunks: Buffer[] = [];
+    for (let offset = 0; offset < raw.length; offset += CHUNK_BYTES) chunks.push(raw.subarray(offset, offset + CHUNK_BYTES));
+    return { hash: createHash("sha256").update(raw).digest("hex").slice(0, 16), chunks, ms: 0, log: "" };
+  } catch {
+    return null;
+  }
+}
+
+async function writeCache(key: string, result: Result): Promise<void> {
+  try {
+    await fs.mkdir(CACHE_DIR, { recursive: true });
+    await fs.writeFile(cacheFile(key), Buffer.concat(result.chunks));
+    const files = await Promise.all((await fs.readdir(CACHE_DIR)).map(async (name) => ({ name, mtime: (await fs.stat(path.join(CACHE_DIR, name))).mtimeMs })));
+    for (const old of files.sort((a, b) => b.mtime - a.mtime).slice(MAX_CACHE_FILES)) await fs.rm(path.join(CACHE_DIR, old.name), { force: true });
+  } catch {
+    /* the cache is an optimisation only */
+  }
+}
+
 /** Start the render for the file's current version, or report the one in flight or finished. */
-export async function nativeRender(root: string, input: string, mode: "preview" | "render") {
+export async function nativeRender(root: string, input: string, mode: "preview" | "render", requested?: Record<string, string>) {
   const engine = await detectEngine();
   const { version } = await bundleScad(root, input);
   if (!engine) return { state: "failed" as const, version, message: "OpenSCAD is not installed on this machine", log: "" };
-  const key = `${version}:${mode}`;
+  const overrides = validateOverrides(await readParams(root, input).catch(() => []), requested);
+  const key = `${version}:${mode}:${JSON.stringify(Object.entries(overrides).sort())}:${engine.version}`;
   let job = jobs.get(key);
+  if (!job) {
+    const cached = await readCache(key);
+    if (cached) {
+      remember(results, cached.hash, cached);
+      job = { state: "done", result: cached };
+      remember(jobs, key, job);
+    }
+  }
   if (!job) {
     const running = { state: "running" as const, startedAt: Date.now(), note: "Evaluating the model" };
     jobs.set(key, running);
-    void run(engine, root, input, mode, running)
+    void run(engine, root, input, mode, overrides, running)
       .catch((error): Job => ({ state: "failed", message: error instanceof Error ? error.message : String(error), log: "" }))
       .then((outcome) => {
-        if (outcome.state === "done") remember(results, outcome.result.hash, outcome.result);
+        if (outcome.state === "done") {
+          remember(results, outcome.result.hash, outcome.result);
+          void writeCache(key, outcome.result);
+        }
         remember(jobs, key, outcome);
       });
     job = running;

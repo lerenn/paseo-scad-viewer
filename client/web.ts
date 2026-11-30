@@ -28,6 +28,9 @@ declare class Blob {
 declare class DecompressionStream {
   constructor(format: "gzip");
 }
+declare class TextDecoder {
+  decode(input: ArrayBuffer): string;
+}
 declare class Response {
   constructor(body: unknown);
   text(): Promise<string>;
@@ -124,4 +127,8 @@ export async function gunzipChunks(chunks: string[]): Promise<ArrayBuffer> {
   const parts = chunks.map(base64ToBytes);
   const stream = new Blob(parts).stream().pipeThrough(new DecompressionStream("gzip"));
   return new Response(stream).arrayBuffer();
+}
+
+export function decodeUtf8(buffer: ArrayBuffer): string {
+  return new TextDecoder().decode(buffer);
 }
