@@ -38,7 +38,7 @@ export async function engineInfo() {
 }
 
 export async function nativeRenderFile(input: RpcInput<typeof nativeRenderRpc>, { paseo }: PluginHandlerContext) {
-  return nativeRender(await workspaceDirectory(paseo, input.workspaceId), input.path);
+  return nativeRender(await workspaceDirectory(paseo, input.workspaceId), input.path, input.mode);
 }
 
 export function nativeChunkFile({ hash, index }: RpcInput<typeof nativeChunkRpc>) {

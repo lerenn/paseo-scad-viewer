@@ -56,7 +56,7 @@ interface Result {
   ms: number;
   log: string;
 }
-type Job = { state: "running" } | { state: "done"; result: Result } | { state: "failed"; message: string; log: string };
+type Job = { state: "running"; startedAt: number; note: string } | { state: "done"; result: Result } | { state: "failed"; message: string; log: string };
 
 const jobs = new Map<string, Job>(); // by file version; insertion order = age
 const results = new Map<string, Result>(); // by content hash, for chunk requests
@@ -68,7 +68,7 @@ function remember<K, V>(map: Map<K, V>, key: K, value: V) {
   while (map.size > MAX_KEPT) map.delete(map.keys().next().value as K);
 }
 
-async function run(engine: Engine, root: string, input: string): Promise<Job> {
+async function run(engine: Engine, root: string, input: string, mode: "preview" | "render", job: { note: string }): Promise<Job> {
   const realRoot = await fs.realpath(root);
   const entryAbsolute = await resolveInside(root, input);
   const entry = await toRelative(root, entryAbsolute);
@@ -82,12 +82,15 @@ async function run(engine: Engine, root: string, input: string): Promise<Job> {
     const exitCode = await new Promise<number | null>((resolve, reject) => {
       const child = spawnProcess(
         engine.command,
-        [...wrapArgs, entryAbsolute, "--backend=manifold", "--export-format=binstl", "-o", out],
+        [...wrapArgs, entryAbsolute, "--backend=manifold", ...(mode === "preview" ? ["--enable=lazy-union"] : []), "--export-format=binstl", "-o", out],
         { cwd: path.dirname(entryAbsolute), env, stdio: "pipe" },
       );
       const timer = setTimeout(() => child.kill("SIGKILL"), RENDER_TIMEOUT_MS);
       const collect = (chunk: Buffer) => {
-        if (log.length < 400) log.push(...chunk.toString("utf8").split("\n").filter(Boolean));
+        const lines = chunk.toString("utf8").split("\n").filter(Boolean);
+        if (log.length < 400) log.push(...lines);
+        const last = lines[lines.length - 1];
+        if (last) job.note = last.trim().slice(0, 120);
       };
       child.stdout.on("data", collect);
       child.stderr.on("data", collect);
@@ -122,22 +125,24 @@ async function run(engine: Engine, root: string, input: string): Promise<Job> {
 }
 
 /** Start the render for the file's current version, or report the one in flight or finished. */
-export async function nativeRender(root: string, input: string) {
+export async function nativeRender(root: string, input: string, mode: "preview" | "render") {
   const engine = await detectEngine();
   const { version } = await bundleScad(root, input);
   if (!engine) return { state: "failed" as const, version, message: "OpenSCAD is not installed on this machine", log: "" };
-  let job = jobs.get(version);
+  const key = `${version}:${mode}`;
+  let job = jobs.get(key);
   if (!job) {
-    jobs.set(version, { state: "running" });
-    void run(engine, root, input)
+    const running = { state: "running" as const, startedAt: Date.now(), note: "Evaluating the model" };
+    jobs.set(key, running);
+    void run(engine, root, input, mode, running)
       .catch((error): Job => ({ state: "failed", message: error instanceof Error ? error.message : String(error), log: "" }))
       .then((outcome) => {
         if (outcome.state === "done") remember(results, outcome.result.hash, outcome.result);
-        remember(jobs, version, outcome);
+        remember(jobs, key, outcome);
       });
-    job = jobs.get(version)!;
+    job = running;
   }
-  if (job.state === "running") return { state: "running" as const, version };
+  if (job.state === "running") return { state: "running" as const, version, elapsedMs: Date.now() - job.startedAt, note: job.note };
   if (job.state === "failed") return { state: "failed" as const, version, message: job.message, log: job.log };
   const { hash, chunks, ms, log } = job.result;
   return { state: "done" as const, version, hash, chunks: chunks.length, ms, log };

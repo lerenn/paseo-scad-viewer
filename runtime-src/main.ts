@@ -125,7 +125,7 @@ function writeFile(fs: { mkdir(p: string): void; writeFile(p: string, d: string 
 let generation = 0;
 let firstModel = true;
 
-async function render(entry: string, files: { path: string; content: string; encoding: "utf8" | "base64" }[]) {
+async function render(mode: "preview" | "render", entry: string, files: { path: string; content: string; encoding: "utf8" | "base64" }[]) {
   const mine = ++generation;
   post({ type: "rendering" });
   overlay.textContent = "";
@@ -149,7 +149,7 @@ async function render(entry: string, files: { path: string; content: string; enc
     let code = 1;
     let crashed = false;
     try {
-      code = instance.callMain([`/${entry}`, "--backend=manifold", "--export-format=binstl", "-o", "/out.stl"]);
+      code = instance.callMain([`/${entry}`, "--backend=manifold", ...(mode === "preview" ? ["--enable=lazy-union"] : []), "--export-format=binstl", "-o", "/out.stl"]);
     } catch {
       crashed = true;
     }
@@ -212,7 +212,7 @@ window.addEventListener("message", (event) => {
     showModel(message.stl, message.ms, message.log);
   } else {
     applyTheme(message.theme);
-    void render(message.entry, message.files);
+    void render(message.mode, message.entry, message.files);
   }
 });
 post({ type: "ready" });

@@ -56,11 +56,14 @@ export const engineInfoRpc = defineRpc({
 });
 
 /** Starts (or polls) a render with the installed OpenSCAD. Idempotent for the same file version. */
+/** `preview` is F5 (top-level objects are not merged, fast); `render` is F6 (one merged solid). */
+export const renderModeSchema = z.enum(["preview", "render"]);
+
 export const nativeRenderRpc = defineRpc({
   name: "scad-viewer.native.render.request",
-  input: z.object({ workspaceId, path: scadPath }),
+  input: z.object({ workspaceId, path: scadPath, mode: renderModeSchema }),
   output: z.discriminatedUnion("state", [
-    z.object({ state: z.literal("running"), version: z.string() }),
+    z.object({ state: z.literal("running"), version: z.string(), elapsedMs: z.number(), note: z.string() }),
     z.object({
       state: z.literal("done"),
       version: z.string(),
