@@ -16,7 +16,8 @@ const result = await build({
   minify: true,
   legalComments: "none",
   conditions: ["production"],
-  define: { "process.env.NODE_ENV": '"production"' },
+  loader: { ".wasm": "binary" },
+  define: { "process.env.NODE_ENV": '"production"', "import.meta.url": '"http://localhost/openscad.js"' },
   logLevel: "warning",
 });
 const js = result.outputFiles[0].text.replaceAll("</script", "<\\/script");

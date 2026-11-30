@@ -2,15 +2,15 @@ import { useRpc } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
-import { bundleFileRpc, runtimeChunkRpc, runtimeInfoRpc, statFileRpc } from "../shared/rpc";
-import { loadRuntimeHtml, mountScadFrame, type ScadFrame } from "./web";
+import { bundleFileRpc, engineInfoRpc, nativeChunkRpc, nativeRenderRpc, runtimeChunkRpc, runtimeInfoRpc, statFileRpc } from "../shared/rpc";
+import { gunzipChunks, loadRuntimeHtml, mountScadFrame, type ScadFrame } from "./web";
 
 const POLL_MS = 1000;
 
 type Status =
   | { kind: "loading" }
   | { kind: "rendering" }
-  | { kind: "ready"; triangles: number; ms: number }
+  | { kind: "ready"; triangles: number; ms: number; engine: string }
   | { kind: "missing" }
   | { kind: "error"; message: string; log?: string };
 
@@ -45,6 +45,9 @@ export function ScadView({ workspaceId, path, theme }: Props) {
   const rpc = {
     bundle: useRpc(bundleFileRpc),
     stat: useRpc(statFileRpc),
+    engine: useRpc(engineInfoRpc),
+    native: useRpc(nativeRenderRpc),
+    nativeChunk: useRpc(nativeChunkRpc),
     info: useRpc(runtimeInfoRpc),
     chunk: useRpc(runtimeChunkRpc),
   };
@@ -54,8 +57,41 @@ export function ScadView({ workspaceId, path, theme }: Props) {
   useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setInterval> | null = null;
-    const state = { version: "", ready: false, busy: false, loadedOnce: false };
+    const state = { version: "", ready: false, busy: false, native: null as string | null, engine: "WebAssembly" };
     setStatus({ kind: "loading" });
+
+    /** Render with the OpenSCAD installed on the daemon machine. False means: use WebAssembly instead. */
+    async function renderNative(): Promise<boolean> {
+      setStatus({ kind: "rendering" });
+      for (;;) {
+        const job = await rpcRef.current.native({ workspaceId, path });
+        if (disposed) return true;
+        if (job.state === "running") {
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          if (disposed) return true;
+          continue;
+        }
+        if (job.state === "failed") {
+          if (job.message.includes("not installed")) {
+            state.native = null;
+            return false;
+          }
+          const tail = job.log.split("\n").filter((line) => /error|warning|parse/i.test(line)).slice(0, 8).join("\n");
+          setStatus({ kind: "error", message: tail ? `${job.message}\n${tail}` : job.message });
+          return true;
+        }
+        const parts: string[] = [];
+        for (let index = 0; index < job.chunks; index++) {
+          parts.push((await rpcRef.current.nativeChunk({ hash: job.hash, index })).base64);
+        }
+        const stl = await gunzipChunks(parts);
+        if (disposed) return true;
+        state.engine = state.native ? `OpenSCAD ${state.native}` : "OpenSCAD";
+        setWarnings([]);
+        frameRef.current?.send({ type: "model", stl, ms: job.ms, log: job.log, theme: darkRef.current ? "dark" : "light" });
+        return true;
+      }
+    }
 
     async function refresh() {
       if (state.busy || !state.ready || disposed) return;
@@ -69,9 +105,12 @@ export function ScadView({ workspaceId, path, theme }: Props) {
           return;
         }
         if (stat.version === state.version) return;
+        state.version = stat.version ?? "";
+        if (state.native && (await renderNative())) return;
         const bundle = await rpcRef.current.bundle({ workspaceId, path });
         if (disposed) return;
         state.version = bundle.version;
+        state.engine = "WebAssembly";
         setWarnings(bundle.warnings);
         frameRef.current?.send({ type: "render", entry: bundle.entry, files: bundle.files, theme: darkRef.current ? "dark" : "light" });
       } catch (error) {
@@ -92,14 +131,19 @@ export function ScadView({ workspaceId, path, theme }: Props) {
           switch (message.type) {
             case "ready":
               state.ready = true;
-              void refresh();
+              void rpcRef.current.engine({}).then(
+                (info) => {
+                  state.native = info.native;
+                  void refresh();
+                },
+                () => void refresh(),
+              );
               break;
             case "rendering":
               setStatus({ kind: "rendering" });
               break;
             case "rendered":
-              state.loadedOnce = true;
-              setStatus({ kind: "ready", triangles: message.triangles, ms: message.ms });
+              setStatus({ kind: "ready", triangles: message.triangles, ms: message.ms, engine: state.engine });
               break;
             case "failed":
               setStatus({ kind: "error", message: message.message, log: message.log });
@@ -137,7 +181,7 @@ export function ScadView({ workspaceId, path, theme }: Props) {
       {status.kind === "rendering" ? <Text style={muted}>Rendering with OpenSCAD…</Text> : null}
       {status.kind === "ready" ? (
         <Text style={muted}>
-          {status.triangles.toLocaleString()} triangles · rendered in {(status.ms / 1000).toFixed(1)} s
+          {status.triangles.toLocaleString()} triangles · rendered in {(status.ms / 1000).toFixed(1)} s · {status.engine}
         </Text>
       ) : null}
       {warnings.length > 0 ? (

@@ -7,6 +7,8 @@ const fileSchema = z.object({ path: z.string(), content: z.string(), encoding: z
 /** Messages the panel (parent window) sends to the viewer iframe. */
 export const toRuntimeSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("render"), entry: z.string(), files: z.array(fileSchema), theme: colorSchemeSchema }),
+  /** A model already compiled by the OpenSCAD installed on the daemon machine: a binary STL. */
+  z.object({ type: z.literal("model"), stl: z.instanceof(ArrayBuffer), ms: z.number(), log: z.string(), theme: colorSchemeSchema }),
   z.object({ type: z.literal("theme"), theme: colorSchemeSchema }),
 ]);
 export type ToRuntime = z.infer<typeof toRuntimeSchema>;

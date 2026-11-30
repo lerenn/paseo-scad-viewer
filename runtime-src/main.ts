@@ -1,4 +1,5 @@
-import { createOpenSCAD } from "openscad-wasm-prebuilt";
+import OpenSCAD from "../vendor/openscad/openscad.js";
+import wasmBinary from "../vendor/openscad/openscad.wasm";
 import {
   AmbientLight,
   Box3,
@@ -138,34 +139,35 @@ async function render(entry: string, files: { path: string; content: string; enc
   };
   try {
     // An OpenSCAD instance can only run once, so every render gets a fresh one.
-    const openscad = await createOpenSCAD({
-      print: (text) => lines.push(text),
-      printErr: (text) => lines.push(text),
+    const instance = await OpenSCAD({
+      noInitialRun: true,
+      wasmBinary,
+      print: (text: string) => lines.push(text),
+      printErr: (text: string) => lines.push(text),
     });
-    const instance = openscad.getInstance();
     for (const file of files) writeFile(instance.FS, file);
     let code = 1;
     let crashed = false;
     try {
-      code = instance.callMain([`/${entry}`, "-o", "/out.stl"]);
+      code = instance.callMain([`/${entry}`, "--backend=manifold", "--export-format=binstl", "-o", "/out.stl"]);
     } catch {
       crashed = true;
     }
     if (mine !== generation) return;
-    let stl: string | null = null;
+    let stl: Uint8Array | null = null;
     try {
-      stl = instance.FS.readFile("/out.stl", { encoding: "utf8" });
+      stl = instance.FS.readFile("/out.stl");
     } catch {
       stl = null;
     }
     if (crashed && !stl) {
-      return fail("OpenSCAD crashed. The bundled engine is older than desktop OpenSCAD (no Manifold) and can run out of memory on large models; try a lighter part.");
+      return fail("OpenSCAD crashed. The built-in WebAssembly engine can run out of memory on large models. Install OpenSCAD on the daemon machine to render them natively.");
     }
     if (code !== 0 || !stl) {
       const errors = lines.filter((line) => /error|warning/i.test(line)).join("\n");
       return fail(errors ? "OpenSCAD could not render this file" : "OpenSCAD produced no geometry");
     }
-    const geometry = new STLLoader().parse(stl);
+    const geometry = new STLLoader().parse(stl.buffer.slice(stl.byteOffset, stl.byteOffset + stl.byteLength) as ArrayBuffer);
     const triangles = (geometry.getAttribute("position")?.count ?? 0) / 3;
     if (triangles === 0) return fail("The model is empty (OpenSCAD produced no geometry)");
     frame(geometry, !firstModel);
@@ -179,13 +181,36 @@ async function render(entry: string, files: { path: string; content: string; enc
   }
 }
 
+function showModel(stl: ArrayBuffer, ms: number, log: string) {
+  try {
+    const geometry = new STLLoader().parse(stl);
+    const triangles = (geometry.getAttribute("position")?.count ?? 0) / 3;
+    if (triangles === 0) {
+      post({ type: "failed", message: "The model is empty (OpenSCAD produced no geometry)", log });
+      return;
+    }
+    generation++;
+    frame(geometry, !firstModel);
+    firstModel = false;
+    const warnings = log.split("\n").filter((line) => /^\s*(WARNING|ECHO)/i.test(line));
+    overlay.style.color = dark ? "#c9ccd3" : "#444";
+    overlay.textContent = warnings.join("\n").slice(0, 2000);
+    post({ type: "rendered", triangles, ms, log });
+  } catch (error) {
+    post({ type: "failed", message: error instanceof Error ? error.message : String(error), log });
+  }
+}
+
 window.addEventListener("message", (event) => {
   if (event.source !== parent) return;
   const parsed = toRuntimeSchema.safeParse(event.data);
   if (!parsed.success) return;
   const message = parsed.data;
   if (message.type === "theme") applyTheme(message.theme);
-  else {
+  else if (message.type === "model") {
+    applyTheme(message.theme);
+    showModel(message.stl, message.ms, message.log);
+  } else {
     applyTheme(message.theme);
     void render(message.entry, message.files);
   }

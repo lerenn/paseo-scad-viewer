@@ -47,3 +47,34 @@ export const runtimeChunkRpc = defineRpc({
   input: z.object({ hash: z.string(), index: z.number().int().min(0) }),
   output: z.object({ base64: z.string() }),
 });
+
+/** Whether a desktop OpenSCAD is installed on the daemon machine (it renders faster and handles big models). */
+export const engineInfoRpc = defineRpc({
+  name: "scad-viewer.engine.info.request",
+  input: z.object({}),
+  output: z.object({ native: z.string().nullable() }),
+});
+
+/** Starts (or polls) a render with the installed OpenSCAD. Idempotent for the same file version. */
+export const nativeRenderRpc = defineRpc({
+  name: "scad-viewer.native.render.request",
+  input: z.object({ workspaceId, path: scadPath }),
+  output: z.discriminatedUnion("state", [
+    z.object({ state: z.literal("running"), version: z.string() }),
+    z.object({
+      state: z.literal("done"),
+      version: z.string(),
+      hash: z.string(),
+      chunks: z.number().int(),
+      ms: z.number(),
+      log: z.string(),
+    }),
+    z.object({ state: z.literal("failed"), version: z.string(), message: z.string(), log: z.string() }),
+  ]),
+});
+
+export const nativeChunkRpc = defineRpc({
+  name: "scad-viewer.native.get_chunk.request",
+  input: z.object({ hash: z.string(), index: z.number().int().min(0) }),
+  output: z.object({ base64: z.string() }),
+});

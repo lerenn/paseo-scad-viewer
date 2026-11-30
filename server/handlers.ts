@@ -1,8 +1,9 @@
 import type { RpcInput } from "@getpaseo/plugin";
 import type { PluginHandlerContext } from "@getpaseo/plugin/server";
-import type { bundleFileRpc, listFilesRpc, runtimeChunkRpc, statFileRpc } from "../shared/rpc";
+import type { bundleFileRpc, listFilesRpc, nativeChunkRpc, nativeRenderRpc, runtimeChunkRpc, statFileRpc } from "../shared/rpc";
 import { runtimeChunk, runtimeInfo } from "./assets";
 import { bundleScad, listScad } from "./files";
+import { detectEngine, nativeChunk, nativeRender } from "./native";
 import { PathError } from "./paths";
 import { workspaceDirectory } from "./workspace";
 
@@ -30,4 +31,16 @@ export function getRuntimeInfo() {
 
 export function getRuntimeChunk({ hash, index }: RpcInput<typeof runtimeChunkRpc>) {
   return runtimeChunk(hash, index);
+}
+
+export async function engineInfo() {
+  return { native: (await detectEngine())?.version ?? null };
+}
+
+export async function nativeRenderFile(input: RpcInput<typeof nativeRenderRpc>, { paseo }: PluginHandlerContext) {
+  return nativeRender(await workspaceDirectory(paseo, input.workspaceId), input.path);
+}
+
+export function nativeChunkFile({ hash, index }: RpcInput<typeof nativeChunkRpc>) {
+  return nativeChunk(hash, index);
 }

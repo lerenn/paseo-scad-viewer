@@ -27,7 +27,6 @@
     "@types/react": "~19.2.0",
     "@types/three": "^0.187.0",
     "esbuild": "^0.27.7",
-    "openscad-wasm-prebuilt": "^1.2.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-native": "^0.81.5",

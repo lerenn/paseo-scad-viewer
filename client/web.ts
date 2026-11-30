@@ -31,6 +31,7 @@ declare class DecompressionStream {
 declare class Response {
   constructor(body: unknown);
   text(): Promise<string>;
+  arrayBuffer(): Promise<ArrayBuffer>;
 }
 
 export const isWeb = Platform.OS === "web";
@@ -116,4 +117,11 @@ export function mountScadFrame(
       frame.remove();
     },
   };
+}
+
+/** Joins base64 gzip chunks and gunzips them into one buffer. */
+export async function gunzipChunks(chunks: string[]): Promise<ArrayBuffer> {
+  const parts = chunks.map(base64ToBytes);
+  const stream = new Blob(parts).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Response(stream).arrayBuffer();
 }

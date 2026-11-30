@@ -79,6 +79,19 @@ async function isDirectory(root: string, relative: string): Promise<boolean> {
   }
 }
 
+/** Library folders (workspace-relative), nearest first, for a workspace-relative entry file. */
+export async function findLibraryRoots(root: string, entry: string): Promise<string[]> {
+  const roots: string[] = [];
+  for (let dir = path.posix.dirname(entry); ; dir = path.posix.dirname(dir)) {
+    for (const lib of LIBRARY_DIRS) {
+      const candidate = dir === "." ? lib : `${dir}/${lib}`;
+      if (await isDirectory(root, candidate)) roots.push(candidate);
+    }
+    if (dir === "." || dir === "/") break;
+  }
+  return roots;
+}
+
 /**
  * The entry file plus everything it pulls in, read from inside the workspace. Workspace files keep
  * their workspace-relative path so relative includes keep working. Libraries (found like OpenSCAD's
@@ -94,14 +107,7 @@ export async function bundleScad(root: string, input: string): Promise<Bundle> {
   let total = 0;
   const hash = createHash("sha1");
 
-  const libraryRoots: string[] = [];
-  for (let dir = path.posix.dirname(entry); ; dir = path.posix.dirname(dir)) {
-    for (const lib of LIBRARY_DIRS) {
-      const candidate = dir === "." ? lib : `${dir}/${lib}`;
-      if (await isDirectory(root, candidate)) libraryRoots.push(candidate);
-    }
-    if (dir === "." || dir === "/") break;
-  }
+  const libraryRoots = await findLibraryRoots(root, entry);
 
   /** Where a file lives in the workspace, and the path it gets in the viewer's file system. */
   interface Source {
