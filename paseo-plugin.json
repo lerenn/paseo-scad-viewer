@@ -3,6 +3,7 @@
   "name": "SCAD Viewer",
   "description": "View OpenSCAD files as interactive 3D models in Paseo.",
   "icon": "favicon.png",
+  "media": ["assets/card.png", "assets/screenshot.png"],
   "requirements": { "paseo": ">=0.13.0" },
   "build": [["npm", "ci"], ["npm", "run", "build"]]
 }
