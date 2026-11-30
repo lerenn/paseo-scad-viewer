@@ -133,7 +133,7 @@ async function render(entry: string, files: { path: string; content: string; enc
   const fail = (message: string) => {
     if (mine !== generation) return;
     overlay.style.color = "#e5484d";
-    overlay.textContent = `${message}\n${lines.join("\n")}`.slice(0, 4000);
+    overlay.textContent = [message, ...lines.filter((line) => !/^\s*(Could not initialize localization)/.test(line))].slice(0, 25).join("\n");
     post({ type: "failed", message, log: lines.join("\n") });
   };
   try {
@@ -145,10 +145,11 @@ async function render(entry: string, files: { path: string; content: string; enc
     const instance = openscad.getInstance();
     for (const file of files) writeFile(instance.FS, file);
     let code = 1;
+    let crashed = false;
     try {
-      code = instance.callMain([`/${entry}`, "--enable=manifold", "-o", "/out.stl"]);
+      code = instance.callMain([`/${entry}`, "-o", "/out.stl"]);
     } catch {
-      code = 1;
+      crashed = true;
     }
     if (mine !== generation) return;
     let stl: string | null = null;
@@ -156,6 +157,9 @@ async function render(entry: string, files: { path: string; content: string; enc
       stl = instance.FS.readFile("/out.stl", { encoding: "utf8" });
     } catch {
       stl = null;
+    }
+    if (crashed && !stl) {
+      return fail("OpenSCAD crashed. The bundled engine is older than desktop OpenSCAD (no Manifold) and can run out of memory on large models; try a lighter part.");
     }
     if (code !== 0 || !stl) {
       const errors = lines.filter((line) => /error|warning/i.test(line)).join("\n");

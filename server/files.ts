@@ -66,10 +66,24 @@ export interface Bundle {
   warnings: string[];
 }
 
+/** Folders, next to the entry or in any parent up to the workspace root, that hold OpenSCAD libraries. */
+const LIBRARY_DIRS = ["lib", "libraries", "build/lib"];
+/** Where the viewer's OpenSCAD looks for libraries. */
+const LIBRARY_MOUNT = "libraries";
+
+async function isDirectory(root: string, relative: string): Promise<boolean> {
+  try {
+    return (await fs.stat(path.join(await fs.realpath(root), relative))).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The entry file plus everything it pulls in, read from inside the workspace. Paths are
- * workspace-relative, so the viewer can mirror the same layout in its virtual file system.
- * Files outside the workspace and missing files are skipped with a warning, never read.
+ * The entry file plus everything it pulls in, read from inside the workspace. Workspace files keep
+ * their workspace-relative path so relative includes keep working. Libraries (found like OpenSCAD's
+ * OPENSCADPATH, in `lib`, `libraries` or `build/lib` next to the entry or any parent folder) are
+ * mounted under `libraries/`. Nothing outside the workspace is read; problems become warnings.
  */
 export async function bundleScad(root: string, input: string): Promise<Bundle> {
   const entryAbsolute = await resolveInside(root, input);
@@ -80,55 +94,78 @@ export async function bundleScad(root: string, input: string): Promise<Bundle> {
   let total = 0;
   const hash = createHash("sha1");
 
-  async function add(relative: string, isScad: boolean): Promise<void> {
-    if (files.has(relative) || files.size >= MAX_FILES) {
-      if (files.size >= MAX_FILES && !files.has(relative)) warnings.push(`Too many files; skipped ${relative}`);
+  const libraryRoots: string[] = [];
+  for (let dir = path.posix.dirname(entry); ; dir = path.posix.dirname(dir)) {
+    for (const lib of LIBRARY_DIRS) {
+      const candidate = dir === "." ? lib : `${dir}/${lib}`;
+      if (await isDirectory(root, candidate)) libraryRoots.push(candidate);
+    }
+    if (dir === "." || dir === "/") break;
+  }
+
+  /** Where a file lives in the workspace, and the path it gets in the viewer's file system. */
+  interface Source {
+    real: string;
+    fsPath: string;
+    library: string | null;
+  }
+
+  async function read(source: Source, isScad: boolean): Promise<void> {
+    if (files.has(source.fsPath)) return;
+    if (files.size >= MAX_FILES) {
+      warnings.push(`Too many files; skipped ${source.real}`);
       return;
     }
-    let absolute: string;
-    try {
-      absolute = await resolveInside(root, relative);
-    } catch (error) {
-      warnings.push(`${relative}: ${error instanceof Error ? error.message : String(error)}`);
-      return;
-    }
+    const absolute = await resolveInside(root, source.real);
     const buffer = await fs.readFile(absolute);
     total += buffer.length;
     if (total > MAX_TOTAL_BYTES) {
-      warnings.push(`Size limit reached; skipped ${relative}`);
+      warnings.push(`Size limit reached; skipped ${source.real}`);
       return;
     }
-    hash.update(relative).update("\0").update(buffer).update("\0");
+    hash.update(source.fsPath).update("\0").update(buffer).update("\0");
     if (!isScad) {
-      files.set(relative, { content: buffer.toString("base64"), encoding: "base64" });
+      files.set(source.fsPath, { content: buffer.toString("base64"), encoding: "base64" });
       return;
     }
     const content = buffer.toString("utf8");
-    files.set(relative, { content, encoding: "utf8" });
-    const dir = path.posix.dirname(relative);
+    files.set(source.fsPath, { content, encoding: "utf8" });
     const refs = referencedPaths(content);
-    for (const ref of refs.scad) {
-      if (path.posix.isAbsolute(ref)) continue;
-      // OpenSCAD looks next to the including file first, then in its library paths.
-      const next = path.posix.normalize(path.posix.join(dir, ref));
-      if (next.startsWith("..")) {
-        warnings.push(`${ref}: outside the workspace`);
-        continue;
-      }
-      await add(next, true);
-    }
-    for (const ref of refs.data) {
-      if (path.posix.isAbsolute(ref)) continue;
-      const next = path.posix.normalize(path.posix.join(dir, ref));
-      if (next.startsWith("..")) continue;
-      const before = warnings.length;
-      await add(next, false);
-      // A string that only looks like a file name is not an error.
-      if (warnings.length > before && warnings[warnings.length - 1]!.includes("No such file")) warnings.pop();
-    }
+    for (const ref of refs.scad) await follow(source, ref, true);
+    for (const ref of refs.data) await follow(source, ref, false);
   }
 
-  await add(entry, true);
+  async function follow(from: Source, ref: string, isScad: boolean): Promise<void> {
+    if (path.posix.isAbsolute(ref)) return;
+    const base = path.posix.dirname(from.real);
+    const next = path.posix.normalize(path.posix.join(base, ref));
+    // Next to the including file first, then in the library folders, as OpenSCAD does.
+    const candidates: Source[] = [];
+    if (!next.startsWith("..")) {
+      candidates.push({
+        real: next,
+        fsPath: from.library ? path.posix.normalize(path.posix.join(path.posix.dirname(from.fsPath), ref)) : next,
+        library: from.library,
+      });
+    }
+    for (const lib of libraryRoots) {
+      const real = path.posix.normalize(path.posix.join(lib, ref));
+      if (!real.startsWith("..")) candidates.push({ real, fsPath: path.posix.normalize(`${LIBRARY_MOUNT}/${ref}`), library: lib });
+    }
+    for (const candidate of candidates) {
+      try {
+        await resolveInside(root, candidate.real);
+      } catch {
+        continue;
+      }
+      await read(candidate, isScad);
+      return;
+    }
+    // A string that only looks like a data file is not an error; a missing include is.
+    if (isScad) warnings.push(`Can't find ${ref} (included from ${from.real})`);
+  }
+
+  await read({ real: entry, fsPath: entry, library: null }, true);
   return {
     version: hash.digest("hex").slice(0, 16),
     entry,
