@@ -47,7 +47,7 @@ export async function openExternal(url: string): Promise<void> {
   await Linking.openURL(url);
 }
 
-function base64ToBytes(base64: string): Uint8Array {
+export function base64ToBytes(base64: string): Uint8Array {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -83,6 +83,7 @@ export async function loadRuntimeHtml(source: RuntimeSource): Promise<string> {
 
 export interface ScadFrame {
   send(message: ToRuntime): void;
+  capture(): Promise<string>;
   destroy(): void;
 }
 
@@ -103,10 +104,13 @@ export function mountScadFrame(
   frame.setAttribute("sandbox", "allow-scripts");
   Object.assign(frame.style, { width: "100%", height: "100%", border: "0", display: "block", background: "transparent" });
   frame.srcdoc = html;
+  let pending: ((png: string | null) => void) | undefined;
   const listener = (event: MessageEventLike) => {
     if (event.source !== frame.contentWindow) return;
     const parsed = fromRuntimeSchema.safeParse(event.data);
-    if (parsed.success) onMessage(parsed.data);
+    if (!parsed.success) return;
+    if (parsed.data.type === "screenshot") pending?.(parsed.data.png);
+    else onMessage(parsed.data);
   };
   window.addEventListener("message", listener);
   (host as { appendChild(child: FrameElement): void }).appendChild(frame);
@@ -115,7 +119,21 @@ export function mountScadFrame(
       // The frame's origin is opaque, so "*" is the only target; the payload is the user's own model.
       frame.contentWindow?.postMessage(message, "*");
     },
+    capture() {
+      return new Promise<string>((resolve, reject) => {
+        if (pending) return reject(new Error("Capture already in progress"));
+        const timer = setTimeout(() => pending?.(null), 10000);
+        pending = png => {
+          clearTimeout(timer);
+          pending = undefined;
+          if (png) resolve(png);
+          else reject(new Error("Could not capture the view"));
+        };
+        this.send({ type: "markup", action: "capture" });
+      });
+    },
     destroy() {
+      pending?.(null);
       window.removeEventListener("message", listener);
       frame.remove();
     },

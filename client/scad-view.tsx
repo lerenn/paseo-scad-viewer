@@ -1,3 +1,4 @@
+import { Markup } from "./markup";
 import { useRpc } from "@getpaseo/plugin/client";
 import type { PluginTheme } from "@getpaseo/plugin";
 import { useEffect, useRef, useState } from "react";
@@ -59,6 +60,8 @@ function IndeterminateBar({ color, track }: { color: string; track: string }) {
  * bundle to the iframe, which compiles it with OpenSCAD WebAssembly and shows the result.
  */
 export function ScadView({ workspaceId, path, theme }: Props) {
+  const shareRef = useRef<((choose: boolean) => void) | null>(null);
+  const [drawing, setDrawing] = useState(false);
   const hostRef = useRef<unknown>(null);
   const frameRef = useRef<ScadFrame | null>(null);
   const [status, setStatus] = useState<Status>({ kind: "loading" });
@@ -177,6 +180,12 @@ export function ScadView({ workspaceId, path, theme }: Props) {
         if (disposed || !hostRef.current) return;
         frameRef.current = mountScadFrame(hostRef.current, html, (message) => {
           switch (message.type) {
+            case "share":
+              shareRef.current?.(message.choose);
+              break;
+            case "drawingEnded":
+              setDrawing(false);
+              break;
             case "ready":
               state.ready = true;
               void rpcRef.current.engine({}).then(
@@ -254,15 +263,15 @@ export function ScadView({ workspaceId, path, theme }: Props) {
   const muted = { color: theme.colors.foregroundMuted, paddingHorizontal: 12, paddingVertical: 4 };
   return (
     <View style={{ flex: 1, minHeight: 0 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 12, paddingVertical: 6, borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
+      <Markup shareRef={shareRef} drawing={drawing} onDraw={() => setDrawing(true)} workspaceId={workspaceId} theme={theme} frame={frameRef} ready={status.kind === "ready"}>
         <View style={{ flexDirection: "row", padding: 2, borderRadius: 8, backgroundColor: theme.colors.surface2 }}>
           {pill("preview", "Preview", "fast, drawn without merging")}
           {pill("render", "Render", "one merged solid")}
         </View>
-        <Text style={{ color: theme.colors.foregroundMuted, flexShrink: 1 }} numberOfLines={1}>
+        <Text style={{ color: theme.colors.foregroundMuted, flex: 1, minWidth: 0 }} numberOfLines={1}>
           {mode === "preview" ? "Fast: the model is drawn without merging it" : "Full render: one merged solid"}
         </Text>
-      </View>
+      </Markup>
       {definitions.length > 0 ? (
         <View style={{ borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingHorizontal: 12, paddingVertical: 6, alignItems: "center" }}>

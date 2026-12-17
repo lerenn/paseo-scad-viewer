@@ -1,9 +1,11 @@
+import { saveScreenshot } from "./server/screenshot";
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { bundleFile, engineInfo, getRuntimeChunk, getRuntimeInfo, listFiles, listParams, nativeChunkFile, nativeRenderFile, statFile } from "./server/handlers";
 import {
   bundleFileRpc,
   engineInfoRpc,
   listFilesRpc,
+  saveScreenshotRpc,
   paramsRpc,
   nativeChunkRpc,
   nativeRenderRpc,
@@ -13,6 +15,7 @@ import {
 } from "./shared/rpc";
 
 export default function contribute(server: PluginServerContext) {
+  server.handle(saveScreenshotRpc, saveScreenshot);
   server.handle(listFilesRpc, listFiles);
   server.handle(statFileRpc, statFile);
   server.handle(bundleFileRpc, bundleFile);

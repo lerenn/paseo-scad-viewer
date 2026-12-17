@@ -94,3 +94,9 @@ export const nativeChunkRpc = defineRpc({
   input: z.object({ hash: z.string(), index: z.number().int().min(0) }),
   output: z.object({ base64: z.string() }),
 });
+
+export const saveScreenshotRpc = defineRpc({
+  name: "scad-viewer.screenshot.save",
+  input: z.instanceof(Uint8Array),
+  output: z.object({ path: z.string() }),
+});

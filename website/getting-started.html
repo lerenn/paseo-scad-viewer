@@ -25,7 +25,7 @@
 
 <h2>Requirements</h2>
 <ul>
-<li>Paseo 0.13 or later.</li>
+<li>Paseo 0.18 or later.</li>
 <li>Plugins enabled on the daemon: Settings → Plugins → Enable plugins, or <code>pluginsEnabled: true</code> in the daemon's <code>config.json</code>.</li>
 <li>Optional: OpenSCAD on the daemon machine (<code>openscad</code> on PATH, or the Flathub app <code>org.openscad.OpenSCAD</code>). Without it, the built-in WebAssembly engine is used, which is slower on large models.</li>
 </ul>
@@ -52,7 +52,8 @@ paseo plugin reload scad-viewer</code></pre>
 <li>Variables with a choice list appear as pickers. Choosing a value renders again with that value.</li>
 <li>The line under the toolbar shows the triangle count, the time taken and the engine used. A bar and the elapsed time show while OpenSCAD works.</li>
 </ul>
-<p>The view is read-only and the plugin never writes files. Edit the file with your editor or an agent and the view updates within about a second of the change.</p>
+<p>Choose <strong>Draw</strong> to mark the view. <strong>Share to conversation</strong> saves a PNG in the daemon’s temporary folder and inserts its path into your conversation. You decide when to send the message.</p>
+<p>The viewer leaves the model file unchanged. Edit the file with your editor or an agent and the view updates within about a second of the change.</p>
 </main>
 <footer class="site"><div class="inner">Paseo SCAD Viewer is a plugin for <a href="https://paseo.sh">Paseo</a>. Source on <a href="https://github.com/lerenn/paseo-scad-viewer">GitHub</a>.</div></footer>
 </body>
