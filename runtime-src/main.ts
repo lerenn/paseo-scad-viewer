@@ -1,3 +1,4 @@
+import { createMarkup } from "./markup";
 import OpenSCAD from "../vendor/openscad/openscad.js";
 import wasmBinary from "../vendor/openscad/openscad.wasm";
 import {
@@ -57,7 +58,18 @@ function applyTheme(next: "light" | "dark") {
 }
 applyTheme("light");
 
+const markup = createMarkup(root, () => {
+  renderer.render(scene, camera);
+  return renderer.domElement;
+}, () => {
+  markup.stop();
+  controls.enabled = true;
+  renderer.domElement.style.visibility = "visible";
+  post({ type: "drawingEnded" });
+}, choose => post({ type: "share", choose }));
+
 function resize() {
+  markup.resize();
   const { clientWidth: w, clientHeight: h } = root;
   renderer.setSize(w, h, false);
   renderer.domElement.style.cssText = "width:100%;height:100%;display:block";
@@ -106,6 +118,7 @@ function frame(model: Object3D, keepView: boolean) {
 
 function loop() {
   requestAnimationFrame(loop);
+  if (!controls.enabled) return;
   controls.update();
   renderer.render(scene, camera);
 }
@@ -267,6 +280,25 @@ window.addEventListener("message", (event) => {
   const parsed = toRuntimeSchema.safeParse(event.data);
   if (!parsed.success) return;
   const message = parsed.data;
+  if (message.type === "shareState") {
+    markup.shareState(message.busy, message.multiple);
+    return;
+  }
+  if (message.type === "markup") {
+    if (message.action === "capture") {
+      try {
+        const png = markup.exportPng();
+        post({ type: "screenshot", png: png === "data:," ? null : png });
+      } catch {
+        post({ type: "screenshot", png: null });
+      }
+    } else {
+      markup.start(dark);
+      controls.enabled = false;
+      renderer.domElement.style.visibility = "hidden";
+    }
+    return;
+  }
   if (message.type === "theme") applyTheme(message.theme);
   else if (message.type === "csg") {
     applyTheme(message.theme);
